@@ -24,9 +24,10 @@ python <SKILL_DIR>/scripts/material_inventory.py train.py configs/train.yaml log
 python <SKILL_DIR>/scripts/extract_parameters.py train.py configs/train.yaml logs/train.log
 ```
 
-Agent 根据真实材料建立证据台账、区分默认值/配置/CLI/日志与作用域，写成稿并保存结果。最后：
+Agent 根据真实材料建立证据台账、区分默认值/配置/CLI/日志与作用域，写成稿，并把合同字段写入 `/app/work/contract-fields.json`。随后装配并自查：
 
 ```bash
+python <SKILL_DIR>/scripts/assemble_delivery.py --case /input/case.json --ledger /app/work/evidence-ledger.json --draft /app/work/contract-fields.json --manuscript /app/output/methods.md --output-dir /app/output --finalize
 python <SKILL_DIR>/scripts/self_check.py --case /input/case.json --output-dir /app/output --ledger /app/output/evidence-ledger.json
 ```
 

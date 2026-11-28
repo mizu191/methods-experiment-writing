@@ -296,6 +296,10 @@ def main():
         except Exception as exc:
             report.add(14, "证据台账可读且 ID 唯一", False, str(exc))
 
+    evidence_path = os.path.join(out, "evidence.md")
+    evidence_ok = os.path.isfile(evidence_path) and os.path.getsize(evidence_path) > 0
+    report.add(16, "证据说明文件存在且非空", evidence_ok, evidence_path)
+
     # 数值反查只作 warning：章节编号、引用编号等不能机械判错。
     if manuscript and manuscript != "binary editable deliverable":
         known = json.dumps({"fact_source_map": fsm}, ensure_ascii=False)

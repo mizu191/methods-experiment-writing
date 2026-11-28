@@ -11,10 +11,11 @@ description: 撰写、改写或校对学术论文的方法与实验章节。适�
 
 1. 先读 `/input/task.md`、`/input/case.json` 与实际资源清单，再读材料。**实际输入文件与原论文是事实依据**，不得根据文件名或领域标签补造内容。
 2. 从 case 原样取得 `case_id`。解析 `output_contract` 的字段名、类型、必填性和字段含义；字段应写正文、路径、数组还是对象，以合同描述为准，不得一律填文件路径。
-3. 最终产物写入 `/app/output/`（若输入明确指定其他目录则从其指定），工作文件写入 `/app/work/`。`result.json` 必须位于输出目录根部，包含准确 `case_id`、诚实 `status` 和**原 output_contract 的全部字段**。
-4. **先交付再完善**：完成输入解析后立即生成合法的最小 `result.json` 和可编辑 `methods.md`，状态暂为 `partial`；随后增量更新。可运行 `python <SKILL_DIR>/scripts/case_contract.py /input/case.json --output-dir /app/output --init`；若已有文件，脚本不会覆盖。
-5. 不为等待作者回复而停摆。把问题写入 `confirmations`/`gaps`，正文同步标注，继续完成其余部分。
-6. 只在合同明确要求时生成 LaTeX/Office/幻灯片/图及其 PDF/PNG 预览；不要为无关格式消耗预算。
+3. 识别任务动作：从零生成、改写、校对、双语/翻译、格式化/引用、结构化抽取，或它们的组合。按 `references/task-modes.md` 保留原稿范围、段锚点、修改记录或引用编号，不做合同外重写。
+4. 最终产物写入 `/app/output/`（若输入明确指定其他目录则从其指定），工作文件写入 `/app/work/`。`result.json` 必须位于输出目录根部，包含准确 `case_id`、诚实 `status` 和**原 output_contract 的全部字段**。
+5. **先交付再完善**：完成输入解析后立即生成合法的最小 `result.json` 和可编辑 `methods.md`，状态暂为 `partial`；随后增量更新。可运行 `python <SKILL_DIR>/scripts/case_contract.py /input/case.json --output-dir /app/output --init`；若已有文件，脚本不会覆盖。
+6. 不为等待作者回复而停摆。把问题写入 `confirmations`/`gaps`，正文同步标注，继续完成其余部分。
+7. 只在合同明确要求时生成 LaTeX/Office/幻灯片/图及其 PDF/PNG 预览；不要为无关格式消耗预算。
 
 ## 1. 材料清点与领域路由
 
@@ -140,6 +141,14 @@ python <SKILL_DIR>/scripts/extract_parameters.py <高优先级配置/代码/日�
 }
 ```
 
+为避免重复维护多份清单，把原合同字段、`change_record` 和可选 `uncertainty` 写入 `/app/work/contract-fields.json`，再运行装配器：
+
+```bash
+python <SKILL_DIR>/scripts/assemble_delivery.py --case /input/case.json --ledger /app/work/evidence-ledger.json --draft /app/work/contract-fields.json --manuscript /app/output/methods.md --output-dir /app/output --finalize
+```
+
+装配器从台账派生 `fact_source_map`、`element_coverage`、`gaps`、`confirmations`，生成 `evidence.md` 和最终 `result.json`，并保留合同字段。无 `--finalize` 时只预览，不写文件；装配后仍须运行自查。
+
 状态判定：
 
 - `success`：合同要求的任务全部完成，所需事实均有来源；允许有依据的 `not_applicable`。
@@ -183,6 +192,7 @@ python <SKILL_DIR>/scripts/self_check.py --case /input/case.json --output-dir /a
 
 ## 资源索引（按需读取）
 
+- 任务模式路由：`references/task-modes.md`
 - 领域路由：`references/domain-routing.md`
 - 证据、覆盖与冲突：`references/evidence-and-conflicts.md`
 - 中英骨架与句式：`references/bilingual-chapter.md`

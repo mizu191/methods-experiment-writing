@@ -149,4 +149,6 @@ SyntheticSet 含 1200 个样本，数值归一化到 [0,1]，并按类别分层�
 
 ## 5. 自查预期
 
+实际运行时，可将本例合同字段与 `change_record` 写入 `contract-fields.json`，再用 `assemble_delivery.py --finalize` 从台账派生结果和 `evidence.md`，避免手工同步多份清单。
+
 该合成交付应通过结构、字段类型、真实路径、六类覆盖和缺口同步检查。数值反查只产生人工复核提示；章节编号或 `[0,1]` 等 token 不应被机械判为错误。
