@@ -1,78 +1,67 @@
-# 方法与实验章节写作 Skill —— 使用与维护说明
+# 方法与实验章节写作 Skill
 
-## 这是什么
+把代码、配置、日志、数据/样本说明和论文底稿整理为**可复现、可追溯、可编辑**的方法与实验章节，并显式标注材料缺口、冲突和人工确认项。
 
-一个可被 Agent 调用的 Skill，用于把零散的科研材料（代码、配置、日志、数据说明、论文底稿）整理成**可复现、可追溯**的"方法与实验"章节，并显式标注缺口与人工确认项。
+核心不是填空模板，而是：**契约优先 → 唯一证据台账 → 有效值/冲突判定 → 双向对齐 → 论文成稿 → 严格自查**。
 
-核心方法不是填空式模板，而是四步闭环：**抽取要素 → 对齐正文 → 发现缺口并追问 → 成稿交付**。
+## 适用与边界
 
-## 适用场景
+适用于撰写、改写或校对 Methods / Experiments / Experimental Setup / Implementation Details 等章节，支持机器学习、湿实验、计算模拟和观测研究。纯理论推导、无事实底稿的凭空综述不属于本 Skill 的目标。
 
-- 撰写 / 改写 / 校对论文的 Method / Methods / Experiment / Experimental Setup / Implementation Details 章节。
-- 输入为代码、yaml/json/toml 配置、日志、requirements/Dockerfile、数据集说明、README、PDF。
-- 需要保证事实与来源一致、标注缺口、给出可复现信息。
-
-## 不适用场景
-
-- 纯理论推导章节（无实验材料）。
-- 完全凭空写综述（无任何事实底稿可引用）。
-- 用户明确要求"不要标注缺口、直接给出流畅成稿"且授权放弃来源约束时（此时应提示风险，而非静默放弃）。
+本 Skill 不执行实验，不生成实验结果，不替代作者的科学判断。脚本只提供候选抽取和结构校验；最终有效值、冲突和科学语义必须依据实际材料判断。
 
 ## 文件结构
 
 ```
 methods-experiment-writing/
-├── SKILL.md                        # Skill 本体（frontmatter + 工作流 + 硬性规则）
+├── SKILL.md
+├── README.md
+├── LICENSE
+├── references/
+│   ├── domain-routing.md            # ML/湿实验/模拟/观测的六要素映射与 N/A
+│   ├── evidence-and-conflicts.md    # 来源、覆盖链、作用域、冲突与推导规则
+│   ├── bilingual-chapter.md         # 中英骨架、步骤句式、修改前后示例
+│   ├── style-guide.md               # 学术语气、证据强度、数字与单位
+│   └── failure-modes.md             # 常见失败模式与修复
 ├── templates/
-│   ├── element-checklist.md        # 六类要素清单
-│   ├── parameter-table.md          # 参数表模板
-│   ├── dataset-table.md            # 数据集表模板
-│   ├── baseline-table.md           # 对照实验表模板
-│   ├── reproduction-checklist.md   # 复现清单
-│   ├── source-map.md               # 事实-来源映射模板
-│   ├── gap-question-list.md        # 缺口追问清单
-│   └── result-json.md              # result.json 结构与示例
-├── examples/
-│   └── minimal-example.md          # 最小调用示例（示意）
-└── README.md                       # 本文件
+│   ├── element-checklist.md
+│   ├── element-evidence-matrix.md   # 要素—证据—正文双向矩阵
+│   ├── parameter-table.md
+│   ├── dataset-table.md
+│   ├── baseline-table.md
+│   ├── reproduction-checklist.md
+│   ├── source-map.md
+│   ├── gap-question-list.md
+│   └── result-json.md
+├── scripts/
+│   ├── case_contract.py             # 解析契约；显式 --init 创建最早交付骨架
+│   ├── material_inventory.py        # 材料清点与缺失提示
+│   ├── extract_parameters.py        # 结构化参数候选、作用域与覆盖/冲突分组
+│   └── self_check.py                # 契约、路径、来源、覆盖、缺口同步自查
+└── examples/
+    ├── minimal-example.md
+    └── synthetic-complete-example.md # 完整合成流程；不是正式案例答案
 ```
 
-## 依赖与版本
+## 调用与输入输出
 
-- 无第三方运行时依赖；SKILL.md 与模板均为 UTF-8 文本。
-- 运行环境由平台提供（科学 Python、PDF 抽取/渲染、OCR、LaTeX 编译、Office 渲染等工具，见 `environment/resources.yaml`）。
-- 本 Skill 版本：v1.0（见各文件内容）。
+1. 读取 `/input/task.md`、`/input/case.json` 和实际材料。
+2. 用 `case_contract.py` 解析 `case_id`、`output_contract` 字段/类型/必填性；显式 `--init` 可创建不覆盖已有文件的最小交付骨架。
+3. 在 `/app/work/` 建立证据台账，完成六类覆盖和双向对齐；交付前复制到 `/app/output/evidence-ledger.json`。
+4. 在 `/app/output/` 写 `methods.md`、`evidence.md`、`evidence-ledger.json` 与 `result.json`。
+5. 运行 `self_check.py --case /input/case.json --output-dir /app/output --ledger /app/output/evidence-ledger.json`，按失败项修复。
 
-## 输入输出
+`result.json` 必须包含准确 `case_id`、`status` 和原 `output_contract` 全字段。合同字段的类型与含义优先于本 Skill 的补充结构。
 
-- 输入：`/input/case.json`（含 `case_id`、任务、`output_contract`、材料路径）与 `/input/task.md`。
-- 输出：`/app/output/` 下的成稿（Markdown，必要时 LaTeX/Office/幻灯片/图 + PDF/PNG 预览）、事实-来源映射、`result.json`。
+## 依赖与失败处理
 
-## 关键方法（创新点与边界）
+- 4 个脚本均为 Python stdlib-only；TOML 解析使用 Python 3.11+ 的 `tomllib`，不可用时其他格式仍可处理。
+- 脚本或 Python 不可用时手工降级并记录，不阻断写作。
+- 材料缺失、冲突、无来源、版本不明、权限不足分别记录；不编造事实或来源。
+- 只有合同明确要求时才生成 LaTeX/Office/幻灯片/图及 PDF/PNG 预览。
 
-1. **要素抽取**：从代码/配置/日志/数据说明中结构化抽取六类要素，每条带来源。
-2. **参数对齐**：正文数值与参数表逐项核对，禁止补造数值。
-3. **条件校验**：训练/验证/测试条件分开，对照条件逐项核可比性。
-4. **缺口追问**：把"不确定处"转成具体、可回答的问题，而不是套话。
+## 验证范围
 
-**边界**：本 Skill 不执行实验，不生成实验结果，不替代作者的科学判断；它保证"材料里有什么就写什么、缺什么就标什么"。当材料本身错误时，本 Skill 无法发现语义层面的错误，只能做一致性检查与缺口标注。
+`self_check.py` 检查：输出目录和 result 对象、case_id 一致性、合同字段/类型/必填值、真实可编辑成稿路径、六类覆盖、缺口条目、来源结构、正文与 JSON 缺口同步、status 一致性、修改记录/不确定性、台账 ID 回溯。数值反查仅产生人工复核 warning。它不证明科学语义正确。
 
-## 需人工确认项（常见）
-
-- 材料冲突以哪份为准。
-- 无来源参数、数据集版本、随机种子、重复次数、基线版本。
-- 语言/受众/格式偏好（若 task.md 未指定）。
-
-## 失败处理
-
-- 材料缺失 → 标 `[材料缺失]` 并写 partial。
-- 配置冲突 → 双列来源，交作者裁决。
-- 参数无来源 → 标 `[无来源]`，不写死值。
-- 数据集版本不明 → 标 `[版本待确认]`。
-- 权限不足 → 标 `[无法读取]`，记录路径与错误。
-- 输出目录不可写 → 记录错误，改写到可写目录并说明。
-
-## 维护信息
-
-- 改进方向：针对不同学科（ML/CV/NLP/计算物理/材料）增加字段级抽取规则；增加从日志自动推导 epoch/时间成本的规则；沉淀失败模式与优质样例。
-- 提交者：SciMaster（本 Skill 为参赛提交版本）。
+版本：v2.0（契约优先、覆盖链、领域路由与完整合成示例）。

@@ -1,17 +1,10 @@
-# 参数表模板（Parameter Table）
+# 参数表模板
 
-正文数值必须与此表一致；来源必须可回溯到具体文件与行号。
+| 参数名 | 有效值 | 单位 | 作用对象 | scope/run/stage | origin | 来源 | 覆盖链/冲突 | 状态 |
+|-|-|-|-|-|-|-|-|-|
+| learning_rate | 3e-4 | — | Adam/train | train/main/training | cli+runtime_log | `run.sh:8`; `train.log:18` | default 1e-3 → CLI 3e-4 → log 3e-4 | verified |
+| batch_size | 32 | 样本 | 训练 | train/main/training | config | `train.yaml:12` | — | verified |
+| batch_size | 64 | 样本 | 评测 | eval/main/evaluation | config | `eval.yaml:5` | 与训练不同作用域，非冲突 | verified |
+| seed | 未知 | — | 数据划分/初始化 | all/main | — | 未找到 | — | unverified |
 
-| 参数名 | 取值 | 单位 | 作用对象 | 来源 | 状态 |
-|-|-|-|-|-|-|
-| learning_rate | 3e-4 | — | Adam 优化器 | `configs/train.yaml:12` | verified |
-| batch_size | 32 | 样本 | 训练 | `train.py:88`（argparse 默认） | verified |
-| epochs | 100 | 轮 | 训练 | `logs/train.log`（`epoch 100/100`） | verified |
-| weight_decay | 1e-4 | — | 正则 | 未在材料中找到 | unverified |
-
-**状态取值**：
-- `verified`：有明确来源。
-- `unverified`：材料中找不到，正文标 `[无来源]`，进入确认清单。
-- `conflict`：多份材料不一致，双列来源并交作者裁决。
-
-**来源格式**：`文件路径:行号` 或 `文件路径（第 N 行）`，附一句短引文便于复核。
+规则：同名不同 scope 不是冲突；默认值被实际运行覆盖不是冲突；同 scope 的有效来源不一致才是 conflict。统一单位后再比较。`verified` 必须有来源；无来源不要写死值。

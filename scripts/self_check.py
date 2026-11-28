@@ -1,103 +1,315 @@
 #!/usr/bin/env python3
-"""交付自查（stdlib only）：校验 result.json 与成稿的完整性与可追溯性。
+"""交付结构与证据一致性自查（stdlib + 同目录 case_contract.py）。
 
-用法:
-    python self_check.py --output-dir <dir> [--output-contract field1,field2,...]
-
-检查项 (8):
-  1) result.json 存在且为合法 JSON
-  2) result.json 含 case_id 且非空
-  3) result.json 含 status (success/partial/failed)
-  4) result.json 覆盖 output_contract 声明的每个字段
-  5) result.json 含 fact_source_map 且非空
-  6) 成稿文件存在且非空
-  7) 成稿含六类要素关键词 (方法/步骤、设置/环境、参数、数据/划分、对照/基线、复现/限制)
-  8) 缺口与待确认项被显式标注 (【待确认】/【无来源】/【冲突】 或 gaps/confirmations 非空)
-
-输出 (JSON): {"checks":[{"id","name","pass","detail"}], "all_pass": bool}
+只检查结构、路径和证据一致性，不证明科学语义正确。
+退出码：0=全部通过；1=有失败项；2=输入/目录错误。
 """
-import os, sys, json, argparse, re
+import argparse
+import json
+import os
+import re
+import sys
+import zipfile
+import xml.etree.ElementTree as ET
 
-SIX_ELEMENT_RE = [
-    ("steps", re.compile(r"步骤|方法|Method|Steps|Procedure|流程")),
-    ("setup", re.compile(r"设置|环境|硬件|软件|版本|种子|Setup|Environment|hardware|seed")),
-    ("parameters", re.compile(r"参数|学习率|batch|lr|Parameter|learning_rate")),
-    ("data", re.compile(r"数据|划分|预处理|Dataset|split|train|validation|test")),
-    ("baseline", re.compile(r"对照|基线|Baseline|对比|评价指标|指标")),
-    ("repro", re.compile(r"复现|限制|Reproduc|Limitation|命令|command|依赖")),
-]
+from case_contract import normalize_contract
+
+ELEMENTS = ["steps", "setup", "parameters", "data", "baseline", "repro"]
+STATUSES = {"covered", "partial", "missing", "not_applicable"}
+MARKERS = re.compile(
+    r"【待确认|【无来源|【冲突|\[待确认|\[无来源|\[冲突|"
+    r"\[材料缺失|\[无法读取|\[版本待确认|\[种子缺失|\[对照不可比"
+)
+
+
+class Report:
+    def __init__(self):
+        self.checks = []
+        self.warnings = []
+
+    def add(self, ident, name, passed, detail):
+        self.checks.append({"id": ident, "name": name, "pass": bool(passed), "detail": detail})
+
+    @property
+    def all_pass(self):
+        return all(row["pass"] for row in self.checks)
+
+
+def read_json(path):
+    with open(path, "r", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def empty(value):
+    return value is None or (isinstance(value, str) and not value.strip()) or (
+        isinstance(value, (list, dict)) and len(value) == 0)
+
+
+def type_ok(value, kind):
+    if not kind:
+        return True
+    if isinstance(kind, list):
+        return any(type_ok(value, item) for item in kind)
+    return {
+        "string": lambda v: isinstance(v, str),
+        "text": lambda v: isinstance(v, str),
+        "path": lambda v: isinstance(v, str),
+        "array": lambda v: isinstance(v, list),
+        "list": lambda v: isinstance(v, list),
+        "object": lambda v: isinstance(v, dict),
+        "dict": lambda v: isinstance(v, dict),
+        "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+        "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
+        "boolean": lambda v: isinstance(v, bool),
+        "null": lambda v: v is None,
+    }.get(kind, lambda v: True)(value)
+
+
+def office_text(path):
+    """用 stdlib 提取 DOCX/PPTX 文本以检查待确认标记。"""
+    with zipfile.ZipFile(path) as archive:
+        if path.lower().endswith(".docx"):
+            names = ["word/document.xml"]
+        else:
+            names = sorted(name for name in archive.namelist()
+                           if name.startswith("ppt/slides/slide") and name.endswith(".xml"))
+        chunks = []
+        for name in names:
+            root = ET.fromstring(archive.read(name))
+            chunks.extend(node.text or "" for node in root.iter()
+                          if node.tag.endswith("}t"))
+        return "\n".join(chunks)
+
+
+def resolve_deliverable(output_dir, value):
+    if not isinstance(value, dict):
+        return None
+    raw = value.get("path")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    candidates = [raw] if os.path.isabs(raw) else [
+        os.path.join(output_dir, raw),
+        os.path.join(os.path.dirname(output_dir), raw),
+        os.path.join(output_dir, os.path.basename(raw)),
+    ]
+    for path in candidates:
+        if os.path.isfile(path):
+            return os.path.abspath(path)
+    return None
+
+
+def coverage_map(value):
+    if isinstance(value, list):
+        return {row.get("element"): row for row in value if isinstance(row, dict) and row.get("element")}
+    if isinstance(value, dict):
+        return {key: (row if isinstance(row, dict) else {"status": row}) for key, row in value.items()}
+    return {}
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--output-dir", required=True)
-    ap.add_argument("--output-contract", default="")
-    args = ap.parse_args()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--case", help="原始 case.json；用于精确核对 case_id 与 output_contract")
+    parser.add_argument("--output-dir", required=True)
+    parser.add_argument("--output-contract", default="", help="无 --case 时的逗号分隔字段兜底")
+    parser.add_argument("--ledger", help="evidence-ledger.json 路径（可选）")
+    args = parser.parse_args()
 
-    d = args.output_dir
-    checks = []
+    report = Report()
+    out = os.path.abspath(args.output_dir)
+    if not os.path.isdir(out):
+        report.add(1, "输出目录存在", False, out)
+        print(json.dumps({"checks": report.checks, "warnings": [], "all_pass": False}, ensure_ascii=False, indent=2))
+        return 2
+    report.add(1, "输出目录存在", True, out)
 
-    rj_path = os.path.join(d, "result.json")
-    result = None
-    if os.path.isfile(rj_path):
+    case = None
+    case_error = None
+    if args.case:
         try:
-            result = json.load(open(rj_path, "r", encoding="utf-8"))
-            checks.append({"id": 1, "name": "result.json 合法 JSON", "pass": True, "detail": rj_path})
-        except Exception as e:
-            checks.append({"id": 1, "name": "result.json 合法 JSON", "pass": False, "detail": str(e)})
+            case = read_json(args.case)
+            if not isinstance(case, dict):
+                raise ValueError("case.json 根节点不是对象")
+        except Exception as exc:
+            case_error = str(exc)
+    report.add(2, "case.json 可读取", case is not None if args.case else True,
+               case_error or (args.case if args.case else "未提供；跳过输入一致性检查"))
+
+    result_path = os.path.join(out, "result.json")
+    result = None
+    result_error = None
+    if os.path.isfile(result_path):
+        try:
+            result = read_json(result_path)
+            if not isinstance(result, dict):
+                raise ValueError("result.json 根节点必须是对象")
+        except Exception as exc:
+            result_error = str(exc)
     else:
-        checks.append({"id": 1, "name": "result.json 合法 JSON", "pass": False, "detail": "missing"})
+        result_error = "result.json 不存在"
+    report.add(3, "result.json 为合法对象", isinstance(result, dict), result_error or result_path)
 
-    case_id_ok = bool(result and result.get("case_id"))
-    checks.append({"id": 2, "name": "case_id 非空", "pass": case_id_ok,
-                   "detail": str(result.get("case_id")) if result else "no result.json"})
+    result = result if isinstance(result, dict) else {}
+    expected_case_id = None
+    if case:
+        expected_case_id = case.get("case_id") or case.get("caseId") or case.get("id")
+    actual_case_id = result.get("case_id")
+    case_ok = bool(actual_case_id) and (expected_case_id is None or actual_case_id == expected_case_id)
+    report.add(4, "case_id 非空且与输入一致", case_ok,
+               f"expected={expected_case_id!r}, actual={actual_case_id!r}")
 
-    status_ok = bool(result and result.get("status") in ("success", "partial", "failed"))
-    checks.append({"id": 3, "name": "status 诚实取值", "pass": status_ok,
-                   "detail": str(result.get("status")) if result else "no result.json"})
+    status = result.get("status")
+    report.add(5, "status 取值合法", status in ("success", "partial", "failed"), repr(status))
 
-    contract = [c.strip() for c in args.output_contract.split(",") if c.strip()]
-    missing_contract = [c for c in contract if result is None or c not in result]
-    checks.append({"id": 4, "name": "output_contract 字段覆盖", "pass": not missing_contract,
-                   "detail": f"missing={missing_contract}" if missing_contract else f"covered={len(contract)}"})
-
-    fsm = result.get("fact_source_map") if result else None
-    checks.append({"id": 5, "name": "fact_source_map 非空", "pass": bool(isinstance(fsm, list) and fsm),
-                   "detail": f"{len(fsm)} 条" if isinstance(fsm, list) else "无"})
-
-    # 找成稿文件
-    manuscript = None
-    cand = (result or {}).get("deliverable") or {}
-    cand_path = cand.get("path") if isinstance(cand, dict) else None
-    if cand_path:
-        p = os.path.join(d, os.path.basename(cand_path))
-        if os.path.isfile(p):
-            manuscript = p
-    if manuscript is None:
-        for f in os.listdir(d):
-            if f.lower().endswith((".md", ".tex", ".txt")) and f != "result.json":
-                manuscript = os.path.join(d, f)
+    fields = []
+    contract_warning = None
+    if case is not None:
+        raw = None
+        for key in ("output_contract", "outputContract", "output-contract"):
+            if key in case:
+                raw = case[key]
                 break
-    if manuscript and os.path.isfile(manuscript):
-        text = open(manuscript, "r", encoding="utf-8", errors="replace").read()
-        checks.append({"id": 6, "name": "成稿文件存在且非空", "pass": bool(text.strip()),
-                       "detail": manuscript})
-        hits = [name for name, rx in SIX_ELEMENT_RE if rx.search(text)]
-        missing_elems = [name for name, rx in SIX_ELEMENT_RE if not rx.search(text)]
-        checks.append({"id": 7, "name": "六类要素覆盖", "pass": len(hits) >= 5,
-                       "detail": f"命中={hits} 缺失={missing_elems}"})
-        flag = bool(re.search(r"【待确认|【无来源|【冲突|\[无来源|\[待确认|\[冲突", text))
-        gaps_ok = bool((result or {}).get("gaps") or (result or {}).get("confirmations"))
-        checks.append({"id": 8, "name": "缺口/待确认显式标注", "pass": flag or gaps_ok,
-                       "detail": f"正文标注={flag} 清单={gaps_ok}"})
+        fields, warnings = normalize_contract(raw)
+        if raw is not None and not fields:
+            contract_warning = "output_contract 存在但无法解析字段"
+        elif raw is None:
+            contract_warning = "case 未提供 output_contract"
     else:
-        checks.append({"id": 6, "name": "成稿文件存在且非空", "pass": False, "detail": "未找到成稿"})
-        checks.append({"id": 7, "name": "六类要素覆盖", "pass": False, "detail": "无成稿"})
-        checks.append({"id": 8, "name": "缺口/待确认显式标注", "pass": False, "detail": "无成稿"})
+        fields = [{"name": x.strip(), "required": True, "type": None}
+                  for x in args.output_contract.split(",") if x.strip()]
+        if not fields:
+            contract_warning = "未提供合同字段；不做空转通过"
+    missing, wrong_type, empty_required = [], [], []
+    for field in fields:
+        name = field["name"]
+        # 本题要求原 output_contract 的所有字段都出现；required=false 只放宽非空要求。
+        if name not in result:
+            missing.append(name)
+            continue
+        value = result[name]
+        if not type_ok(value, field.get("type")):
+            wrong_type.append(name)
+        if field.get("required", True) and empty(value):
+            empty_required.append(name)
+    contract_ok = bool(fields) and not missing and not wrong_type and not empty_required
+    report.add(6, "output_contract 字段/类型/必填值", contract_ok,
+               {"missing": missing, "wrong_type": wrong_type, "empty_required": empty_required,
+                "warning": contract_warning, "field_count": len(fields)})
 
-    all_pass = all(c["pass"] for c in checks)
-    print(json.dumps({"checks": checks, "all_pass": all_pass}, ensure_ascii=False, indent=2))
+    deliverable_path = resolve_deliverable(out, result.get("deliverable"))
+    manuscript = ""
+    manuscript_error = None
+    if deliverable_path:
+        lower = deliverable_path.lower()
+        is_editable = lower.endswith((".md", ".tex", ".txt", ".docx", ".pptx"))
+        is_auxiliary = os.path.basename(lower) in ("readme.md", "license") or f"{os.sep}templates{os.sep}" in lower
+        if is_editable and not is_auxiliary:
+            if lower.endswith((".md", ".tex", ".txt")):
+                manuscript = open(deliverable_path, "r", encoding="utf-8", errors="replace").read()
+            else:
+                try:
+                    manuscript = office_text(deliverable_path)
+                except Exception as exc:
+                    manuscript_error = f"Office 正文文本提取失败: {exc}"
+        else:
+            manuscript_error = "deliverable 不是可编辑正文，或指向 README/模板"
+    else:
+        manuscript_error = "deliverable.path 未解析到真实文件"
+    report.add(7, "可编辑成稿路径真实且非辅助文件", bool(manuscript.strip()),
+               manuscript_error or deliverable_path)
+
+    coverage = coverage_map(result.get("element_coverage"))
+    coverage_errors = []
+    for element in ELEMENTS:
+        row = coverage.get(element)
+        if not row:
+            coverage_errors.append(f"{element}: absent")
+            continue
+        state = row.get("status")
+        if state not in STATUSES:
+            coverage_errors.append(f"{element}: invalid status {state!r}")
+        if state == "not_applicable" and not str(row.get("reason", "")).strip():
+            coverage_errors.append(f"{element}: N/A without reason")
+    report.add(8, "六类要素状态完整", not coverage_errors, coverage_errors or "6/6")
+
+    gaps = result.get("gaps")
+    confirmations = result.get("confirmations")
+    fsm = result.get("fact_source_map")
+    gaps = gaps if isinstance(gaps, list) else []
+    confirmations = confirmations if isinstance(confirmations, list) else []
+    fsm = fsm if isinstance(fsm, list) else []
+    gap_errors = [f"gaps[{i}] 缺 element/missing/impact/question" for i, row in enumerate(gaps)
+                  if not isinstance(row, dict) or any(empty(row.get(k)) for k in ("element", "missing", "impact", "question"))]
+    report.add(9, "缺口条目具体可回答", not gap_errors, gap_errors or f"{len(gaps)} 条")
+
+    source_errors = []
+    for i, row in enumerate(fsm):
+        if not isinstance(row, dict):
+            source_errors.append(f"fact_source_map[{i}] 非对象")
+            continue
+        confidence = row.get("confidence")
+        if confidence not in ("verified", "unverified", "conflict"):
+            source_errors.append(f"fact_source_map[{i}] confidence 非法")
+        if confidence == "verified" and (empty(row.get("source")) or empty(row.get("quote"))):
+            source_errors.append(f"fact_source_map[{i}] verified 但 source/quote 为空")
+        if empty(row.get("fact")):
+            source_errors.append(f"fact_source_map[{i}] fact 为空")
+    report.add(10, "来源映射结构有效", bool(fsm) and not source_errors,
+               source_errors or f"{len(fsm)} 条")
+
+    marker_found = bool(MARKERS.search(manuscript))
+    gap_sync = (not gaps and not confirmations and not marker_found) or ((gaps or confirmations) and marker_found)
+    report.add(11, "正文待确认标记与 JSON 缺口同步", gap_sync,
+               f"gaps={len(gaps)}, confirmations={len(confirmations)}, manuscript_marker={marker_found}")
+
+    unresolved_states = [e for e in ELEMENTS if coverage.get(e, {}).get("status") in ("partial", "missing")]
+    gap_elements = {row.get("element") for row in gaps if isinstance(row, dict)}
+    unresolved_without_gaps = [e for e in unresolved_states if e not in gap_elements]
+    status_consistent = (not (status == "success" and (gaps or confirmations or unresolved_states))
+                         and not unresolved_without_gaps)
+    report.add(12, "status/六类未决项与 gaps 一致", status_consistent,
+               f"status={status}, unresolved={unresolved_states}, gaps={len(gaps)}, confirmations={len(confirmations)}, unresolved_without_gaps={unresolved_without_gaps}")
+
+    changes = result.get("change_record")
+    uncertainty = result.get("uncertainty")
+    report.add(13, "修改记录与不确定性说明存在",
+               isinstance(changes, list) and isinstance(uncertainty, str) and bool(uncertainty.strip()),
+               f"change_record={len(changes) if isinstance(changes, list) else 'invalid'}, uncertainty={'present' if uncertainty else 'missing'}")
+
+    if args.ledger:
+        try:
+            ledger = read_json(args.ledger)
+            rows_are_objects = isinstance(ledger, list) and all(isinstance(row, dict) for row in ledger)
+            ids = [row.get("evidence_id") for row in ledger] if rows_are_objects else []
+            ledger_ok = (rows_are_objects and bool(ledger) and len(ids) == len(set(ids)) and all(ids))
+            report.add(14, "证据台账可读且 ID 唯一", ledger_ok, f"records={len(ledger) if isinstance(ledger, list) else 'invalid'}")
+            ledger_ids = set(ids)
+            referenced = []
+            referenced.extend(row.get("evidence_id") for row in fsm if isinstance(row, dict))
+            referenced.extend(row.get("evidence_id") for row in (changes if isinstance(changes, list) else []) if isinstance(row, dict))
+            for group in (gaps, confirmations):
+                for row in group:
+                    if isinstance(row, dict):
+                        referenced.extend(row.get("evidence_ids") or [])
+            referenced = [rid for rid in referenced if rid]
+            orphan = sorted(set(rid for rid in referenced if rid not in ledger_ids))
+            report.add(15, "所有证据 ID 引用可回溯到台账", not orphan, f"orphan_ids={orphan}, referenced={len(referenced)}")
+        except Exception as exc:
+            report.add(14, "证据台账可读且 ID 唯一", False, str(exc))
+
+    # 数值反查只作 warning：章节编号、引用编号等不能机械判错。
+    if manuscript and manuscript != "binary editable deliverable":
+        known = json.dumps({"fact_source_map": fsm}, ensure_ascii=False)
+        numbers = sorted(set(re.findall(r"(?<![A-Za-z_])\d+(?:\.\d+)?(?:[eE][+-]?\d+)?", manuscript)))
+        unmapped = [n for n in numbers if n not in known]
+        if unmapped:
+            report.warnings.append({"type": "numeric_reverse_review", "tokens": unmapped[:50],
+                                    "note": "仅提示人工复核；章节号/引用号可能误报，不直接影响 all_pass。"})
+
+    print(json.dumps({"checks": report.checks, "warnings": report.warnings,
+                      "all_pass": report.all_pass,
+                      "scope_note": "本脚本不证明科学语义或实验结果正确。"}, ensure_ascii=False, indent=2))
+    return 0 if report.all_pass else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
