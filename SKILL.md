@@ -193,10 +193,12 @@ python <SKILL_DIR>/scripts/self_check.py --case /input/case.json --output-dir /a
 - 证据、覆盖与冲突：`references/evidence-and-conflicts.md`
 - 中英骨架与句式：`references/bilingual-chapter.md`
 - 风格规范：`references/style-guide.md`
+- 六类写作粒度与强弱对照：`references/six-element-writing-guide.md`
 - 失败模式：`references/failure-modes.md`
 - 六类清单与矩阵：`templates/element-checklist.md`、`templates/element-evidence-matrix.md`
 - 参数/数据/对照/复现/来源/缺口/结果模板：`templates/`
 - 最小示例：`examples/minimal-example.md`
 - 完整合成示例：`examples/synthetic-complete-example.md`
+- 非 ML 计算模拟合成示例：`examples/synthetic-simulation-example.md`
 
 `<SKILL_DIR>` 是本 `SKILL.md` 的实际所在目录，优先检查 `/skills/weekly-skill`；解析资源用该目录的相对路径，不依赖进程当前工作目录。所有示例均为合成示意，不冒充正式案例结果。

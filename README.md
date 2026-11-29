@@ -23,6 +23,7 @@ methods-experiment-writing/
 │   ├── evidence-and-conflicts.md    # 来源、覆盖链、作用域、冲突与推导规则
 │   ├── bilingual-chapter.md         # 中英骨架、步骤句式、修改前后示例
 │   ├── style-guide.md               # 学术语气、证据强度、数字与单位
+│   ├── six-element-writing-guide.md # 六类要素的信息粒度与强弱写法对照
 │   └── failure-modes.md             # 常见失败模式与修复
 ├── templates/
 │   ├── element-checklist.md
@@ -42,7 +43,8 @@ methods-experiment-writing/
 │   └── self_check.py                # 契约、路径、来源、覆盖、缺口同步自查
 └── examples/
     ├── minimal-example.md
-    └── synthetic-complete-example.md # 完整合成流程；不是正式案例答案
+    ├── synthetic-complete-example.md # 完整合成流程；不是正式案例答案
+    └── synthetic-simulation-example.md # 非 ML 计算模拟示例；不是正式案例答案
 ```
 
 ## 调用与输入输出
@@ -81,8 +83,8 @@ methods-experiment-writing/
 
 ## 维护信息
 
-- 修改台账字段时，须同步更新 `assemble_delivery.py`、`self_check.py`、模板和两个示例，避免接口漂移。
+- 修改台账字段时，须同步更新 `assemble_delivery.py`、`self_check.py`、模板和全部示例，避免接口漂移。
 - 每次修订至少运行一次完整合成夹具和一个失败夹具，检查退出码、资源路径与 UTF-8 编码。
 - 新增领域规则只扩展字段映射，不降低“无来源不补造、冲突不擅断、合同字段不遗漏”的底线。
 
-版本：v3.1（回退强制装配与 evidence.md 硬门槛；保留 v2 已证实流程，装配器与任务模式路由为可选能力）。
+版本：v3.3（基于全版本复盘，仅新增六类写作质量指导和非 ML 合成示例；流程、脚本与自查规则不变）。
