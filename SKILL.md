@@ -1,6 +1,6 @@
 ---
 name: methods-experiment-writing
-description: 撰写、改写或校对学术论文的方法与实验章节。适用于从代码、配置、日志、数据/样本说明和论文底稿中抽取方法步骤、实验设置、参数、数据/样本、对照、复现与限制，生成事实准确、来源可回溯、缺口显式标注的可编辑成稿，并按 /input/case.json 的 output_contract 交付 /app/output/result.json。Use for Methods & Experiments writing or revision from research artifacts with evidence traceability, scope-aware parameter alignment and explicit gap handling.
+description: 撰写、改写、校对、结构化、双语化或格式化学术论文的方法与实验章节。适用于从代码、配置、日志、数据/样本说明和论文底稿中抽取方法步骤、实验设置、参数、数据/样本、对照、复现与限制，生成事实准确、来源可回溯、缺口显式标注的可编辑成稿，并按 /input/case.json 的 output_contract 交付 /app/output/result.json。Use for writing, revising, proofreading, structuring, translating or formatting Methods & Experiments sections from research artifacts, with evidence traceability, scope-aware parameter alignment and explicit gap handling.
 ---
 
 # 方法与实验章节写作
@@ -33,6 +33,8 @@ python <SKILL_DIR>/scripts/material_inventory.py <材料路径...> --expected <�
 - **观测/临床研究**：队列来源、纳入排除、采集流程、变量定义、质量控制、混杂控制、统计方法。
 
 六类要素仍须逐项检查，但允许 `not_applicable`，且必须给出材料依据；不适用不等于缺失，不因此自动追问或降为 `partial`。领域字段映射见 `references/domain-routing.md`。
+
+生成或改写完整章节时，六类覆盖是完整性判据；校对、格式化、双语或结构化任务以合同字段为完成判据，六类要素中有依据的 `not_applicable` 即可，不强制展开成稿。
 
 ## 2. 建立唯一证据台账
 
