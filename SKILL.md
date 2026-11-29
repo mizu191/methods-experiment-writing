@@ -141,13 +141,7 @@ python <SKILL_DIR>/scripts/extract_parameters.py <高优先级配置/代码/日�
 }
 ```
 
-为避免重复维护多份清单，把原合同字段、`change_record` 和可选 `uncertainty` 写入 `/app/work/contract-fields.json`，再运行装配器：
-
-```bash
-python <SKILL_DIR>/scripts/assemble_delivery.py --case /input/case.json --ledger /app/work/evidence-ledger.json --draft /app/work/contract-fields.json --manuscript /app/output/methods.md --output-dir /app/output --finalize
-```
-
-装配器从台账派生 `fact_source_map`、`element_coverage`、`gaps`、`confirmations`，生成 `evidence.md` 和最终 `result.json`，并保留合同字段。无 `--finalize` 时只预览，不写文件；装配后仍须运行自查。
+`fact_source_map`、`element_coverage`、`gaps`、`confirmations` 必须从同一台账派生，避免数值在多份清单间漂移。可直接在 `result.json` 中手工书写；也可用可选脚本 `python <SKILL_DIR>/scripts/assemble_delivery.py --finalize` 生成（脚本不可用或未运行时，手工派生同样有效，不阻断）。
 
 状态判定：
 
